@@ -1,4 +1,5 @@
 import logging
+import math
 import os
 from datetime import datetime, timedelta, timezone
 from io import BytesIO
@@ -18,8 +19,12 @@ FORECAST_DAYS = 3
 ACTIVE_HOURS = range(7, 24)  # 7 AM through 11 PM (excludes 12 AM - 6 AM)
 
 
-def likelihood_of_33l(deg: float):
-    """Map wind direction (degrees) to runway 33L usage likelihood."""
+RUNWAY_33L_TRUE_DEG = 315  # FAA AIP true bearing; METAR and OpenWeatherMap winds are true
+MS_TO_KT = 1.944
+
+
+def _direction_band(deg: float):
+    """Original direction only rule, used when wind is 5 knots or more."""
     if 290 <= deg <= 360 or deg == 0:
         return "High", 100
     if 265 <= deg < 290:
@@ -30,6 +35,46 @@ def likelihood_of_33l(deg: float):
             return "Possible", 65
         return "Possible", 50
     return "Unlikely", None
+
+
+def wind_components_33l(deg: float, speed_ms: float, gust_ms: float | None = None):
+    """Return (headwind_kt, crosswind_kt) on runway 33L. Negative headwind means tailwind.
+    Crosswind uses the gust when given, per FAA Order 8400.9 ("including gusts")."""
+    rad = math.radians(deg - RUNWAY_33L_TRUE_DEG)
+    head = speed_ms * MS_TO_KT * math.cos(rad)
+    cross = (gust_ms or speed_ms) * MS_TO_KT * abs(math.sin(rad))
+    return head, cross
+
+
+def likelihood_of_33l(deg: float, speed_ms: float | None = None,
+                      gust_ms: float | None = None, wet: bool = False):
+    """Map forecast wind to runway 33L departure likelihood.
+
+    1. Unusable runway (FAA Order 8400.9 limits) -> Unlikely.
+    2. Wind under 5 knots -> Possible: controllers pick the calm wind or noise program runway.
+    3. Otherwise use the direction bands, extended to westerly winds (225 to 264 degrees),
+       where Logan pairs runway 27 arrivals with 33L departures.
+    Percentages in steps 2 and 3 are placeholders until calibrated against ATIS logs.
+    """
+    if speed_ms is None:  # backward compatible: direction only
+        return _direction_band(deg)
+
+    speed_kt = speed_ms * MS_TO_KT
+    head, cross = wind_components_33l(deg, speed_ms, gust_ms)
+    tailwind = 0.0 if speed_kt <= 3 else max(0.0, -head)  # 0 to 3 kt counts as calm
+    tail_limit, cross_limit = (0.0, 15.0) if wet else (5.0, 20.0)
+    if tailwind > tail_limit or cross > cross_limit:
+        return "Unlikely", None
+
+    if speed_kt < 5:
+        return "Possible", 65
+
+    band = _direction_band(deg)
+    if band[0] == "Unlikely" and 225 <= deg < 265:
+        return "Possible", 50
+    return band
+
+
 def fill_single_hour_gaps(df: pd.DataFrame) -> pd.DataFrame:
     """Upgrade isolated 'Unlikely' hours sandwiched between two noisy hours."""
     if df.empty:
@@ -81,7 +126,9 @@ def build_dataframe(entries):
 
         wind_deg = entry["wind"]["deg"]
         wind_speed = entry["wind"].get("speed")
-        usage, pct = likelihood_of_33l(wind_deg)
+        wind_gust = entry["wind"].get("gust")
+        wet = bool(entry.get("rain", {}).get("3h") or entry.get("snow", {}).get("3h"))
+        usage, pct = likelihood_of_33l(wind_deg, wind_speed, wind_gust, wet)
 
         # Each API entry covers 3 hours - emit one row per hour
         for hour_offset in range(3):
@@ -100,6 +147,8 @@ def build_dataframe(entries):
                 "hour_24": hour_local.hour,
                 "wind_deg": wind_deg,
                 "wind_speed_ms": wind_speed,
+                "wind_gust_ms": wind_gust,
+                "wet_runway": wet,
                 "likelihood": usage,
                 "percentage_likelihood": pct,
                 "noisy_window": usage in ("Possible", "High"),

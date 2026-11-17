@@ -35,3 +35,35 @@ def test_unlikely_east():
     cat, pct = likelihood_of_33l(90)
     assert cat == "Unlikely"
     assert pct is None
+
+# Wind aware rule (speed in meters per second; 1 knot = 0.514 m/s)
+KT = 0.5144
+
+
+def test_nov17_westerly_light_wind_is_possible():
+    # KBOS 1754Z Nov 17 2026: 240 true at 6 kt, ATIS showed DEP RWY 33L
+    cat, pct = likelihood_of_33l(240, 6 * KT)
+    assert cat == "Possible"
+
+
+def test_calm_wind_any_direction_is_possible():
+    assert likelihood_of_33l(150, 3 * KT)[0] == "Possible"
+
+
+def test_tailwind_over_5_knots_is_unlikely():
+    # 135 true is a direct tailwind on 33L
+    assert likelihood_of_33l(135, 8 * KT) == ("Unlikely", None)
+
+
+def test_wet_runway_allows_no_tailwind():
+    assert likelihood_of_33l(135, 4.5 * KT, wet=True) == ("Unlikely", None)
+    assert likelihood_of_33l(135, 4.5 * KT, wet=False)[0] == "Possible"
+
+
+def test_strong_crosswind_gust_is_unlikely():
+    # 225 true is a pure crosswind; 22 kt gust exceeds the 20 kt dry limit
+    assert likelihood_of_33l(225, 12 * KT, gust_ms=22 * KT) == ("Unlikely", None)
+
+
+def test_strong_northwest_stays_high():
+    assert likelihood_of_33l(315, 15 * KT) == ("High", 100)
