@@ -183,16 +183,19 @@ def send_email(df: pd.DataFrame) -> None:
     display_cols = ['date', 'day', 'hour_label', 'likelihood', 'percentage_likelihood', 'wind_deg', 'wind_speed_ms'] #, 'hour_24', 'forecast_time_local']
     filtered = df[df['likelihood'].isin(['High', 'Possible'])].sort_values('forecast_time_local')[display_cols].reset_index(drop=True)
 
-    # Build HTML table manually to add double border between days
-    header = ''.join(f'<th style="border:1px solid black;padding:4px">{c}</th>' for c in filtered.columns)
+    # Build HTML table with explicit colors so dark mode email clients don't invert it
+    th_style = 'border:1px solid #555;padding:6px 8px;background-color:#1a1a2e;color:#e0e0e0;'
+    header = ''.join(f'<th style="{th_style}">{c}</th>' for c in filtered.columns)
     rows_html = ''
     prev_date = None
-    for _, row in filtered.iterrows():
-        border_top = 'border-top:3px double black;' if prev_date and row['date'] != prev_date else ''
-        cells = ''.join(f'<td style="border:1px solid black;padding:4px;{border_top}">{v}</td>' for v in row)
+    for i, (_, row) in enumerate(filtered.iterrows()):
+        border_top = 'border-top:3px double #888;' if prev_date and row['date'] != prev_date else ''
+        bg = '#2a2a3e' if i % 2 == 0 else '#222233'
+        td_style = f'border:1px solid #555;padding:6px 8px;background-color:{bg};color:#e0e0e0;{border_top}'
+        cells = ''.join(f'<td style="{td_style}">{v}</td>' for v in row)
         rows_html += f'<tr>{cells}</tr>'
         prev_date = row['date']
-    html = f'<table style="border-collapse:collapse"><thead><tr>{header}</tr></thead><tbody>{rows_html}</tbody></table>'
+    html = f'<table style="border-collapse:collapse;font-family:sans-serif;font-size:14px;"><thead><tr>{header}</tr></thead><tbody>{rows_html}</tbody></table>'
 
     message = {
         "senderAddress": sender,
