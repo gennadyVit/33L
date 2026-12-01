@@ -62,7 +62,10 @@ def likelihood_of_33l(deg: float, speed_ms: float | None = None,
     speed_kt = speed_ms * MS_TO_KT
     head, cross = wind_components_33l(deg, speed_ms, gust_ms)
     tailwind = 0.0 if speed_kt <= 3 else max(0.0, -head)  # 0 to 3 kt counts as calm
-    tail_limit, cross_limit = (0.0, 15.0) if wet else (5.0, 20.0)
+    # 225-264 deg: westerly flow — 33L is a departure runway (higher tailwind tolerance)
+    westerly_departure = 225 <= deg < 265
+    tail_limit = (0.0 if wet else 10.0) if westerly_departure else (0.0 if wet else 5.0)
+    cross_limit = 15.0 if wet else 20.0
     if tailwind > tail_limit or cross > cross_limit:
         return "Unlikely", None
 
@@ -70,7 +73,7 @@ def likelihood_of_33l(deg: float, speed_ms: float | None = None,
         return "Possible", 65
 
     band = _direction_band(deg)
-    if band[0] == "Unlikely" and 225 <= deg < 265:
+    if band[0] == "Unlikely" and westerly_departure:
         return "Possible", 50
     return band
 

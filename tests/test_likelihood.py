@@ -67,3 +67,12 @@ def test_strong_crosswind_gust_is_unlikely():
 
 def test_strong_northwest_stays_high():
     assert likelihood_of_33l(315, 15 * KT) == ("High", 100)
+
+
+def test_westerly_departure_tailwind_up_to_10kt_is_possible():
+    # Nov 30 2026: 262 true at ~6 kt - planes departed on 33L all day
+    # Tailwind on 33L is ~6 kt * cos(262-315) ≈ 3.6 kt, within 10 kt departure limit
+    cat, pct = likelihood_of_33l(262, 6 * KT)
+    assert cat == "Possible"
+
+
